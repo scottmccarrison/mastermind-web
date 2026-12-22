@@ -1,7 +1,15 @@
 // main.js - Boot, routing, and game session wiring.
 
 import { codeForSeed, dailySeed, todayUTC, randomSeed, parseSeed } from './seed.js';
-import { createGame, submitGuess, sealGame, finalElapsedMs } from './game.js';
+import {
+  createGame,
+  submitGuess,
+  sealGame,
+  finalElapsedMs,
+  abandonGame,
+  canSubmitScore,
+  isSealedWin,
+} from './game.js';
 import {
   fetchPuzzle,
   fetchLeaderboard,
@@ -35,6 +43,8 @@ let boards = { daily: [], seed: [], alltime: [] };
 let timerHandle = null;
 /** Game currently being score-submitted, or null (H2 double-submit guard). */
 let submitInFlight = null;
+/** Abort controller for an in-flight score POST; aborted when a run is abandoned. */
+let submitAbort = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -82,6 +92,7 @@ function loadSeed(seed) {
   if (submitBtn) submitBtn.disabled = false;
   renderBoard($('board'), []);
   renderInput($('input-slots'), inputSlots, onSlotClick);
+  updateSeedTabVisibility();
   startTimer();
 }
 
@@ -96,7 +107,7 @@ function onSlotClick(index) {
 }
 
 function pickColor(color) {
-  if (game && game.status !== 'playing') return;
+  if (game && (game.status !== 'playing' || game.abandoned)) return;
   // Fill the active empty slot, or the first empty slot, else overwrite active.
   let idx = inputSlots.findIndex((c) => c == null);
   if (idx < 0) idx = activeSlot;
@@ -146,12 +157,13 @@ function canGuess() {
   return (
     game &&
     game.status === 'playing' &&
+    !game.abandoned &&
     inputSlots.every((c) => c != null)
   );
 }
 
 function doGuess() {
-  if (!game || game.status !== 'playing') return;
+  if (!game || game.status !== 'playing' || game.abandoned) return;
   if (!inputSlots.every((c) => c != null)) {
     $('game-status').textContent = 'Fill all 4 pegs first.';
     return;
@@ -253,6 +265,23 @@ function setLbTab(tab) {
   refreshLeaderboardUI();
 }
 
+/**
+ * Show the "This puzzle" leaderboard tab only when the active/selected seed
+ * is not today's daily seed (it would be redundant with Daily). If the tab
+ * is hidden while active, fall back to Daily.
+ */
+function updateSeedTabVisibility() {
+  const tabBtn = $('lb-tab-seed');
+  if (!tabBtn) return;
+  const daily = dailySeed(todayUTC());
+  const activeSeed = selectedSeed ?? seedFromHash() ?? daily;
+  const show = activeSeed !== daily;
+  tabBtn.hidden = !show;
+  if (!show && (document.body.dataset.lbTab || 'daily') === 'seed') {
+    setLbTab('daily');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Menu actions
 // ---------------------------------------------------------------------------
@@ -280,11 +309,41 @@ function playEntered() {
 
 /**
  * Open the menu overlay. Ends the current run (ski title-button pattern).
+ * Abandoned runs must never post a score: flag the game, stop the clock,
+ * and tear down any win-modal submit UI.
  */
 function openMenu() {
-  stopTimer();
+  abandonCurrentRun();
   setMenuOverlay(true);
   loadBoards();
+}
+
+/**
+ * Mark the active run abandoned and clear win-submit UI so no score can land.
+ * No-op when there is no game or it was already abandoned.
+ */
+function abandonCurrentRun() {
+  if (game && !game.abandoned) {
+    game = abandonGame(game);
+  }
+  stopTimer();
+  setModal('win-modal', false);
+  const actions = $('win-modal-actions');
+  if (actions) actions.hidden = true;
+  const status = $('submit-status');
+  if (status) status.textContent = '';
+  const submitBtn = $('btn-submit-time');
+  if (submitBtn) submitBtn.disabled = true;
+  // Drop any in-flight submit; abort the POST so an abandoned run never lands.
+  if (submitAbort) {
+    try {
+      submitAbort.abort();
+    } catch {
+      /* ignore */
+    }
+    submitAbort = null;
+  }
+  submitInFlight = null;
 }
 
 /**
@@ -312,9 +371,10 @@ function toggleMenu() {
 // ---------------------------------------------------------------------------
 
 async function submitTime() {
-  if (!game || game.status !== 'won') return;
+  // Refuse unless this is a real, non-abandoned win that has not been posted.
+  if (!canSubmitScore(game)) return;
   // H2: one submit per finished game; ignore clicks while in flight.
-  if (submitInFlight || game.submitted) return;
+  if (submitInFlight) return;
   // Pin the finished run so a mid-flight loadSeed cannot be marked submitted.
   const finished = game;
   const submitBtn = $('btn-submit-time');
@@ -329,17 +389,35 @@ async function submitTime() {
   }
   const timeMs = finalElapsedMs(finished);
   $('submit-status').textContent = 'Submitting…';
-  const result = await submitScore({
-    name,
-    timeMs,
-    guesses: finished.guesses.length,
-    seed: finished.seed,
-  });
 
-  // Superseded by a new game: leave the new UI alone.
-  if (submitInFlight !== finished) return;
+  // Last-moment re-check: abandon via menu/title must never POST.
+  if (!canSubmitScore(finished) || !isSealedWin(finished)) {
+    submitInFlight = null;
+    if (submitBtn) submitBtn.disabled = true;
+    $('submit-status').textContent = '';
+    return;
+  }
+
+  submitAbort = new AbortController();
+  const result = await submitScore(
+    {
+      name,
+      timeMs,
+      guesses: finished.guesses.length,
+      seed: finished.seed,
+    },
+    submitAbort.signal
+  );
+
+  // Superseded by a new game or abandoned mid-flight: leave the new UI alone.
+  if (submitInFlight !== finished || finished.abandoned) {
+    submitInFlight = null;
+    submitAbort = null;
+    return;
+  }
 
   submitInFlight = null;
+  submitAbort = null;
 
   if (result.ok) {
     finished.submitted = true;
@@ -354,8 +432,8 @@ async function submitTime() {
     return;
   }
 
-  // Failure: re-enable so the player can retry.
-  if (submitBtn) submitBtn.disabled = false;
+  // Failure: re-enable so the player can retry (unless abandoned meanwhile).
+  if (submitBtn) submitBtn.disabled = Boolean(finished.abandoned);
   if (result.status === 400) {
     $('submit-status').textContent = result.error || 'Invalid score.';
   } else if (result.status === 429) {
@@ -386,7 +464,7 @@ function onKeyDown(e) {
   // Menu overlay owns input; ignore game keys while it covers the playfield.
   if (isMenuOpen()) return;
   if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-  if (!game || game.status !== 'playing') return;
+  if (!game || game.status !== 'playing' || game.abandoned) return;
 
   if (e.key >= '1' && e.key <= '6') {
     pickColor(Number(e.key) - 1);
@@ -420,6 +498,48 @@ function onKeyDown(e) {
 // Boot
 // ---------------------------------------------------------------------------
 
+/**
+ * Navigation type for boot routing: 'navigate' | 'reload' | 'back_forward'.
+ * Uses the Navigation Timing Level 2 entry when available, with the legacy
+ * performance.navigation fallback.
+ * @returns {string}
+ */
+function navigationType() {
+  const entry =
+    typeof performance.getEntriesByType === 'function'
+      ? performance.getEntriesByType('navigation')[0]
+      : null;
+  if (entry && entry.type) return entry.type;
+  const legacy = /** @type {{type?: number}|undefined} */ (
+    /** @type {unknown} */ (performance.navigation)
+  );
+  if (legacy && typeof legacy.type === 'number') {
+    if (legacy.type === 1) return 'reload';
+    if (legacy.type === 2) return 'back_forward';
+  }
+  return 'navigate';
+}
+
+/**
+ * Show a menu hint to play a deep-linked puzzle after reload/back_forward.
+ * @param {number} seed
+ */
+function showLinkedSeedHint(seed) {
+  const btn = $('btn-play-linked');
+  if (!btn) return;
+  btn.hidden = false;
+  btn.textContent = `Linked puzzle #${seed} — Play it`;
+  btn.dataset.seed = String(seed);
+}
+
+function hideLinkedSeedHint() {
+  const btn = $('btn-play-linked');
+  if (btn) {
+    btn.hidden = true;
+    delete btn.dataset.seed;
+  }
+}
+
 function wire() {
   $('btn-daily').addEventListener('click', () => playDaily());
   $('btn-random').addEventListener('click', () => playRandom());
@@ -437,6 +557,17 @@ function wire() {
   $('btn-win-close').addEventListener('click', () => setModal('win-modal', false));
   $('btn-submit-time').addEventListener('click', () => submitTime());
   $('btn-share').addEventListener('click', () => copyShare());
+
+  const playLinked = $('btn-play-linked');
+  if (playLinked) {
+    playLinked.addEventListener('click', () => {
+      const s = parseSeed(playLinked.dataset.seed || '');
+      if (s != null) {
+        hideLinkedSeedHint();
+        loadSeed(s);
+      }
+    });
+  }
 
   document.querySelectorAll('.lb-tab').forEach((btn) => {
     btn.addEventListener('click', () => setLbTab(btn.dataset.tab));
@@ -472,8 +603,12 @@ function boot() {
   }
 
   const hashSeed = seedFromHash();
-  if (hashSeed != null) {
-    // Deep link: land in-game (not on the menu).
+  const navType = navigationType();
+  // Refresh / history restore must land on the menu, never a live puzzle.
+  const softReturn = navType === 'reload' || navType === 'back_forward';
+
+  if (hashSeed != null && !softReturn) {
+    // Fresh deep link: land in-game (not on the menu).
     loadSeed(hashSeed);
     // still refresh boards in background
     loadBoards();
@@ -481,6 +616,15 @@ function boot() {
   }
 
   // Boot: menu overlay over the live playfield; fetch featured seed + boards.
+  // On reload/back_forward with #seed, remember it for the "This puzzle" tab
+  // and offer an explicit Play it control — do not auto-start the run.
+  if (hashSeed != null) {
+    selectedSeed = hashSeed;
+    showLinkedSeedHint(hashSeed);
+  } else {
+    hideLinkedSeedHint();
+  }
+  updateSeedTabVisibility();
   setMenuOverlay(true);
   setFeaturedSeed($('featured-seed'), null);
   loadBoards();

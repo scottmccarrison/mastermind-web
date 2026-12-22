@@ -57,7 +57,48 @@ export function createGame(code, seed) {
     startPerf: performance.now(),
     status: 'playing', // 'playing' | 'won' | 'lost'
     submitted: false,
+    /** Set when the player ends the run via menu/title; blocks score submit. */
+    abandoned: false,
   };
+}
+
+/**
+ * Mark a run as abandoned (menu / title-button ends the run).
+ * Also sets `submitted` so any submit path is blocked even if it only
+ * checks that flag. Pure: returns a new game object.
+ * @param {object|null} game
+ * @returns {object|null}
+ */
+export function abandonGame(game) {
+  if (!game || game.abandoned) return game;
+  return { ...game, abandoned: true, submitted: true };
+}
+
+/**
+ * Whether a finished run may be posted to the leaderboard.
+ * Only real, non-abandoned, not-yet-submitted wins are eligible.
+ * @param {object|null} game
+ * @returns {boolean}
+ */
+export function canSubmitScore(game) {
+  return Boolean(
+    game &&
+      game.status === 'won' &&
+      !game.abandoned &&
+      !game.submitted
+  );
+}
+
+/**
+ * Belt-and-braces win check: the sealed game's last guess must score 4 black
+ * against the secret code (independent of the status flag).
+ * @param {object|null} game
+ * @returns {boolean}
+ */
+export function isSealedWin(game) {
+  if (!game || game.guesses.length === 0) return false;
+  const last = game.guesses[game.guesses.length - 1];
+  return scoreGuess(last.guess, game.code).black === 4;
 }
 
 /**

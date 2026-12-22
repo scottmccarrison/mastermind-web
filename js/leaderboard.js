@@ -81,13 +81,14 @@ export async function fetchLeaderboard(seed) {
 /**
  * POST /api/score
  * @param {{name: string, timeMs: number, guesses: number, seed: number}} entry
+ * @param {AbortSignal} [signal] optional abort (e.g. run abandoned mid-submit)
  * @returns {Promise<{ok: true, status: number, data: object}
  *          | {ok: false, status: number, error: string}>}
  *   On HTTP failure, `status` is the response code and `error` is the server
  *   message when present. On network failure, `status` is 0 and `error` is
  *   'network'. Callers map these to UI copy; do not treat all failures as offline.
  */
-export async function submitScore(entry) {
+export async function submitScore(entry, signal) {
   try {
     const r = await fetch(`${API()}/api/score`, {
       method: 'POST',
@@ -98,6 +99,7 @@ export async function submitScore(entry) {
         guesses: Math.max(1, Math.round(entry.guesses)),
         seed: entry.seed >>> 0,
       }),
+      signal,
     });
     if (!r.ok) {
       let error = `http ${r.status}`;

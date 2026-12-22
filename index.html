@@ -53,12 +53,13 @@
           <button type="button" id="btn-enter-seed" class="btn">ENTER SEED</button>
         </div>
         <p id="seed-input-error" class="error" role="alert"></p>
+        <button type="button" id="btn-play-linked" class="btn btn-linked" hidden></button>
       </nav>
 
       <section class="leaderboard" aria-label="Leaderboards">
         <div class="lb-tabs" role="tablist">
           <button type="button" class="lb-tab is-active" data-tab="daily" role="tab">Daily</button>
-          <button type="button" class="lb-tab" data-tab="seed" role="tab">Seed</button>
+          <button type="button" class="lb-tab" data-tab="seed" role="tab" id="lb-tab-seed" hidden>This puzzle</button>
           <button type="button" class="lb-tab" data-tab="alltime" role="tab">All-time</button>
         </div>
         <div class="lb-head">
