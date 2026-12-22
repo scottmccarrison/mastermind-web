@@ -31,6 +31,21 @@ import {
   buildShareText,
   setFeaturedSeed,
 } from './ui.js';
+import {
+  shouldLockSeed,
+  isDailyLocked,
+  formatRetryLabel,
+  readDailyLock,
+  writeDailyLock,
+  clearDailyLock,
+  safeLocalStorage,
+  shouldRefuseSeedLoad,
+  cooldownRemainingMs,
+  formatCooldownLabel,
+  readSeedCooldowns,
+  writeSeedCooldowns,
+  recordSeedCompletion,
+} from './dailyLock.js';
 
 /** @type {object|null} */
 let game = null;
@@ -56,6 +71,10 @@ let resetClockOffsetMs = 0;
 /** Absolute epoch ms of the next daily reset, or null when unknown. */
 let resetAtMs = null;
 
+// One-shot daily lock (PLAY DAILY retry countdown).
+/** Interval handle for the lock retry countdown, or null when not ticking. */
+let dailyLockTickHandle = null;
+
 function $(id) {
   return document.getElementById(id);
 }
@@ -78,9 +97,33 @@ function seedFromHash() {
 /**
  * Load a puzzle for a seed and drop the menu overlay onto the live playfield.
  * Uses codeForSeed so hash / #N click / Enter Seed all agree.
+ * When the seed is today's daily, arms the one-shot lock (any entry path).
+ * Non-daily seeds inside their 15-minute post-completion cooldown are refused.
  * @param {number} seed
+ * @returns {boolean} true when a run started; false when refused
  */
 function loadSeed(seed) {
+  const daily = dailySeed(todayUTC());
+  const storage = safeLocalStorage();
+  const now = Date.now();
+  // Daily one-shot applies to every entry path for today's seed (PLAY DAILY,
+  // ENTER SEED, hash deep-link, #seed click, linked play). Once locked, refuse.
+  if (shouldLockSeed(seed, daily)) {
+    const lock = readDailyLock(storage);
+    if (isDailyLocked(lock, daily, now)) {
+      showSeedCooldownMessage(formatRetryLabel(remainingForRetry()));
+      return false;
+    }
+    // First entry today: arm the one-shot lock (per seed, not per path).
+    writeDailyLock(storage, { seed, startedAt: now });
+  }
+  const cooldownMap = readSeedCooldowns(storage);
+  // Practice cooldown (15 min). Daily never uses this path (rule 1 only).
+  if (shouldRefuseSeedLoad(seed, daily, cooldownMap, now)) {
+    const remaining = cooldownRemainingMs(cooldownMap, seed, now);
+    showSeedCooldownMessage(formatCooldownLabel(seed, remaining));
+    return false;
+  }
   const code = codeForSeed(seed);
   // createGame stamps startedAt/startPerf so the clock covers pre-guess thinking.
   game = createGame(code, seed);
@@ -95,8 +138,8 @@ function loadSeed(seed) {
   $('game-status').textContent = '';
   $('reveal').innerHTML = '';
   $('win-modal-actions').hidden = true;
-  // M1: clear leftover win-modal state from a previous run.
-  setModal('win-modal', false);
+  // M1: clear leftover win-modal state (including the revealed code).
+  closeWinModal();
   $('submit-status').textContent = '';
   const submitBtn = $('btn-submit-time');
   if (submitBtn) submitBtn.disabled = false;
@@ -104,6 +147,42 @@ function loadSeed(seed) {
   renderInput($('input-slots'), inputSlots, onSlotClick);
   startTimer();
   syncResetCountdown();
+  syncDailyLockUI();
+  return true;
+}
+
+/**
+ * Surface a cooldown / one-shot message (menu error + in-game status).
+ * @param {string} text
+ */
+function showSeedCooldownMessage(text) {
+  const err = $('seed-input-error');
+  if (err) err.textContent = text;
+  const status = $('game-status');
+  if (status) status.textContent = text;
+}
+
+/**
+ * Close the win modal and clear the revealed code so it cannot leak into the
+ * next run. Used by every close path (button, Escape, loadSeed, abandon).
+ */
+function closeWinModal() {
+  setModal('win-modal', false);
+  const winCode = $('win-code');
+  if (winCode) winCode.innerHTML = '';
+}
+
+/**
+ * After a won/lost practice run, start the 15-minute cooldown for that seed.
+ * Daily is excluded (one-shot lock covers it). Abandoned runs never call this.
+ * @param {number} seed
+ */
+function recordPracticeCooldown(seed) {
+  const daily = dailySeed(todayUTC());
+  if (seed === daily) return;
+  const storage = safeLocalStorage();
+  const map = readSeedCooldowns(storage);
+  writeSeedCooldowns(storage, recordSeedCompletion(map, seed, Date.now()), Date.now());
 }
 
 function onSlotClick(index) {
@@ -212,14 +291,23 @@ function onWin() {
     guesses: game.guesses.length,
     shareText,
   });
+  // Win confirms the code (they earned it).
+  const winCode = $('win-code');
+  if (winCode) renderReveal(winCode, game.code);
   $('win-modal-actions').hidden = false;
   setModal('win-modal', true);
+  recordPracticeCooldown(game.seed);
   loadBoards();
 }
 
 function onLose() {
-  $('game-status').textContent = 'Out of guesses. The code was:';
-  renderReveal($('reveal'), game.code);
+  // Never reveal the secret on a loss — that would let a retry cheat.
+  // The daily one-shot lock and practice cooldowns cover the rest.
+  $('game-status').textContent = 'Out of guesses. Better luck next time.';
+  $('reveal').innerHTML = '';
+  const winCode = $('win-code');
+  if (winCode) winCode.innerHTML = '';
+  recordPracticeCooldown(game.seed);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +388,8 @@ function syncResetCountdown() {
   }
   if (show) startResetCountdown();
   else stopResetCountdown();
+  // Keep PLAY DAILY lock label aligned with the same reset clock.
+  syncDailyLockUI();
 }
 
 function startResetCountdown() {
@@ -330,17 +420,96 @@ function tickResetCountdown() {
 }
 
 // ---------------------------------------------------------------------------
+// One-shot daily lock (PLAY DAILY retry countdown)
+// ---------------------------------------------------------------------------
+
+/**
+ * Remaining ms until the daily reset, using the same server-offset path as
+ * `#daily-reset`. Falls back to local next UTC midnight when the board has
+ * not supplied `resetsAt` yet (offline / first paint).
+ * @returns {number}
+ */
+function remainingForRetry() {
+  if (resetAtMs != null) {
+    return remainingUntilReset(resetAtMs, resetClockOffsetMs, Date.now());
+  }
+  const now = Date.now();
+  return Math.ceil(now / 86_400_000) * 86_400_000 - now;
+}
+
+function startDailyLockTick() {
+  if (dailyLockTickHandle != null) return;
+  dailyLockTickHandle = window.setInterval(syncDailyLockUI, 1000);
+}
+
+function stopDailyLockTick() {
+  if (dailyLockTickHandle != null) {
+    clearInterval(dailyLockTickHandle);
+    dailyLockTickHandle = null;
+  }
+}
+
+/**
+ * Reflect the one-shot daily lock on PLAY DAILY. Clears an expired lock when
+ * the countdown hits zero (or today's seed changed). Ticks live only while
+ * the menu is visible. Fails open when localStorage is unavailable.
+ */
+function syncDailyLockUI() {
+  const storage = safeLocalStorage();
+  const lock = readDailyLock(storage);
+  const daily = dailySeed(todayUTC());
+  let locked = isDailyLocked(lock, daily, Date.now());
+  let remaining = locked ? remainingForRetry() : 0;
+
+  if (locked && Number.isFinite(remaining) && remaining <= 0) {
+    clearDailyLock(storage);
+    locked = false;
+    remaining = 0;
+  }
+
+  const btn = $('btn-daily');
+  if (btn) {
+    btn.disabled = locked;
+    btn.classList.toggle('is-locked', locked);
+    btn.textContent = locked ? formatRetryLabel(remaining) : 'PLAY DAILY';
+    btn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+  }
+  const note = $('daily-lock-note');
+  if (note) {
+    note.hidden = !locked;
+    if (locked) note.textContent = 'One attempt per day';
+  }
+
+  if (locked && isMenuOpen()) startDailyLockTick();
+  else stopDailyLockTick();
+}
+
+// ---------------------------------------------------------------------------
 // Menu actions
 // ---------------------------------------------------------------------------
 
 async function playDaily() {
+  // Ignore clicks while the one-shot lock is armed (button is also disabled).
+  const lock = readDailyLock(safeLocalStorage());
+  const daily = dailySeed(todayUTC());
+  if (isDailyLocked(lock, daily, Date.now())) {
+    syncDailyLockUI();
+    showSeedCooldownMessage(formatRetryLabel(remainingForRetry()));
+    return;
+  }
   const fromApi = await fetchPuzzle();
-  const seed = fromApi?.seed ?? dailySeed(todayUTC());
-  loadSeed(seed);
+  const seed = fromApi?.seed ?? daily;
+  // Stay on menu when refused (locked / cooldown); loadSeed surfaces the status.
+  if (!loadSeed(seed)) {
+    syncDailyLockUI();
+  }
 }
 
 function playRandom() {
-  loadSeed(randomSeed());
+  // Stay on menu when refused; never leave a half-started run.
+  if (!loadSeed(randomSeed()) && !isMenuOpen()) {
+    setMenuOverlay(true);
+  }
 }
 
 function playEntered() {
@@ -351,7 +520,10 @@ function playEntered() {
     return;
   }
   $('seed-input-error').textContent = '';
-  loadSeed(seed);
+  // Stay on menu when refused (locked daily / practice cooldown).
+  if (!loadSeed(seed) && !isMenuOpen()) {
+    setMenuOverlay(true);
+  }
 }
 
 /**
@@ -364,6 +536,7 @@ function openMenu() {
   setMenuOverlay(true);
   loadBoards();
   syncResetCountdown();
+  syncDailyLockUI();
 }
 
 /**
@@ -375,7 +548,7 @@ function abandonCurrentRun() {
     game = abandonGame(game);
   }
   stopTimer();
-  setModal('win-modal', false);
+  closeWinModal();
   const actions = $('win-modal-actions');
   if (actions) actions.hidden = true;
   const status = $('submit-status');
@@ -402,6 +575,7 @@ function abandonCurrentRun() {
 function closeMenu() {
   setMenuOverlay(false);
   syncResetCountdown();
+  syncDailyLockUI();
 }
 
 /**
@@ -540,7 +714,7 @@ function onKeyDown(e) {
       setModal('help-modal', false);
       e.preventDefault();
     } else if (!$('win-modal').hidden) {
-      setModal('win-modal', false);
+      closeWinModal();
       e.preventDefault();
     }
   }
@@ -606,7 +780,7 @@ function wire() {
   $('help-btn').addEventListener('click', () => setModal('help-modal', true));
   $('btn-help-close').addEventListener('click', () => setModal('help-modal', false));
 
-  $('btn-win-close').addEventListener('click', () => setModal('win-modal', false));
+  $('btn-win-close').addEventListener('click', () => closeWinModal());
   $('btn-submit-time').addEventListener('click', () => submitTime());
   $('btn-share').addEventListener('click', () => copyShare());
 
@@ -615,8 +789,8 @@ function wire() {
     playLinked.addEventListener('click', () => {
       const s = parseSeed(playLinked.dataset.seed || '');
       if (s != null) {
-        hideLinkedSeedHint();
-        loadSeed(s);
+        // Keep the hint visible when refused so the player can retry later.
+        if (loadSeed(s)) hideLinkedSeedHint();
       }
     });
   }
@@ -630,6 +804,7 @@ function wire() {
     const t = e.target;
     if (t instanceof HTMLElement && t.classList.contains('lb-seed')) {
       const s = parseSeed(t.dataset.seed || t.textContent);
+      // Refused seeds stay on the menu (loadSeed already set the status).
       if (s != null) loadSeed(s);
     }
   });
@@ -641,7 +816,10 @@ function wire() {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('hashchange', () => {
     const s = seedFromHash();
-    if (s != null && (game == null || game.seed !== s)) loadSeed(s);
+    if (s != null && (game == null || game.seed !== s)) {
+      // Refused: stay on the menu (or the current run); never half-start.
+      if (!loadSeed(s) && !game && !isMenuOpen()) setMenuOverlay(true);
+    }
   });
 }
 
@@ -671,11 +849,13 @@ function boot() {
   const softReturn = navType === 'reload' || navType === 'back_forward';
 
   if (hashSeed != null && !softReturn) {
-    // Fresh deep link: land in-game (not on the menu).
-    loadSeed(hashSeed);
-    // still refresh boards in background
-    loadBoards();
-    return;
+    // Fresh deep link: land in-game (not on the menu) when allowed.
+    // Refused (locked daily / cooldown): fall through to the menu boot below.
+    if (loadSeed(hashSeed)) {
+      // still refresh boards in background
+      loadBoards();
+      return;
+    }
   }
 
   // Boot: menu overlay over the live playfield; fetch featured seed + boards.
@@ -691,6 +871,7 @@ function boot() {
   setFeaturedSeed($('featured-seed'), null);
   syncHowToPlayCollapse();
   window.addEventListener('resize', syncHowToPlayCollapse);
+  syncDailyLockUI();
   loadBoards();
 }
 

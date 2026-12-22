@@ -228,7 +228,7 @@ export function buildShareText(info) {
 }
 
 /**
- * Reveal the secret code on loss (row of pegs).
+ * Reveal the secret code as a row of pegs (win modal only — never on loss).
  * @param {HTMLElement} container
  * @param {number[]} code
  */
