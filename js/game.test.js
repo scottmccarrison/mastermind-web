@@ -2,7 +2,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreGuess, createGame, submitGuess, elapsedMs } from './game.js';
+import {
+  scoreGuess,
+  createGame,
+  submitGuess,
+  elapsedMs,
+  abandonGame,
+  canSubmitScore,
+  isSealedWin,
+} from './game.js';
 
 test('scoreGuess: all wrong colors', () => {
   assert.deepEqual(scoreGuess([1, 2, 3, 4], [0, 0, 0, 0]), { black: 0, white: 0 });
@@ -92,4 +100,64 @@ test('elapsedMs measures from game creation, not first guess', () => {
   assert.equal(elapsedMs(g, g.startPerf + 1500), 1500);
   g = submitGuess(g, [0, 0, 0, 0]);
   assert.equal(elapsedMs(g, g.startPerf + 1500), 1500);
+});
+
+// --- Abandon / submit guards (menu-title must never post a score) ---
+
+test('createGame starts un-abandoned and unsubmittable until won', () => {
+  const g = createGame([0, 1, 2, 3], 9);
+  assert.equal(g.abandoned, false);
+  assert.equal(g.submitted, false);
+  assert.equal(canSubmitScore(g), false);
+});
+
+test('canSubmitScore allows a real win that was not abandoned or submitted', () => {
+  let g = createGame([1, 2, 3, 4], 10);
+  g = submitGuess(g, [1, 2, 3, 4]);
+  assert.equal(g.status, 'won');
+  assert.equal(canSubmitScore(g), true);
+  assert.equal(isSealedWin(g), true);
+});
+
+test('abandonGame blocks submit even for a won run', () => {
+  let g = createGame([1, 2, 3, 4], 11);
+  g = submitGuess(g, [1, 2, 3, 4]);
+  assert.equal(canSubmitScore(g), true);
+  const abandoned = abandonGame(g);
+  assert.equal(abandoned.abandoned, true);
+  assert.equal(abandoned.submitted, true);
+  assert.equal(canSubmitScore(abandoned), false);
+  // Pure: original object unchanged.
+  assert.equal(g.abandoned, false);
+});
+
+test('abandonGame on a live run blocks future submit after a later win', () => {
+  let g = createGame([1, 2, 3, 4], 12);
+  g = abandonGame(g);
+  // Even if status somehow becomes won later, abandoned stays set.
+  const forged = { ...g, status: 'won' };
+  assert.equal(canSubmitScore(forged), false);
+});
+
+test('canSubmitScore refuses null, lost, and already-submitted games', () => {
+  assert.equal(canSubmitScore(null), false);
+  let lost = createGame([0, 0, 0, 0], 13);
+  for (let i = 0; i < 10; i++) lost = submitGuess(lost, [5, 5, 5, 5]);
+  assert.equal(lost.status, 'lost');
+  assert.equal(canSubmitScore(lost), false);
+
+  let won = createGame([2, 2, 2, 2], 14);
+  won = submitGuess(won, [2, 2, 2, 2]);
+  won = { ...won, submitted: true };
+  assert.equal(canSubmitScore(won), false);
+});
+
+test('isSealedWin requires the last guess to score 4 black', () => {
+  let g = createGame([0, 1, 2, 3], 15);
+  g = submitGuess(g, [5, 5, 5, 5]);
+  assert.equal(isSealedWin(g), false);
+  g = submitGuess(g, [0, 1, 2, 3]);
+  assert.equal(isSealedWin(g), true);
+  assert.equal(isSealedWin(null), false);
+  assert.equal(isSealedWin(createGame([0, 0, 0, 0], 16)), false);
 });
