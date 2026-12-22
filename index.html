@@ -6,44 +6,18 @@
   <title>Mastermind</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body data-view="menu" data-lb-tab="daily">
-  <!-- ===================== MENU ===================== -->
-  <section id="view-menu" class="view menu-view">
-    <header class="menu-header">
-      <h1 class="title">MASTERMIND</h1>
-      <p id="featured-seed" class="featured-seed">Today's daily seed: …</p>
-    </header>
+<body data-menu="open" data-lb-tab="daily">
+  <!-- ===================== CHROME (ski-style) ===================== -->
+  <button id="title-button" type="button" title="end run and open menu">MASTERMIND</button>
 
-    <nav class="menu-actions" aria-label="Play modes">
-      <button type="button" id="btn-daily" class="btn btn-primary">PLAY DAILY</button>
-      <button type="button" id="btn-random" class="btn">RANDOM PUZZLE</button>
-      <div class="seed-row">
-        <input id="seed-input" type="text" inputmode="numeric" maxlength="11"
-               placeholder="Seed #…" autocomplete="off" aria-label="Enter seed" />
-        <button type="button" id="btn-enter-seed" class="btn">ENTER SEED</button>
-      </div>
-      <p id="seed-input-error" class="error" role="alert"></p>
-    </nav>
+  <div id="top-right">
+    <button id="help-btn" type="button" title="How to play">?</button>
+  </div>
 
-    <section class="leaderboard" aria-label="Leaderboards">
-      <div class="lb-tabs" role="tablist">
-        <button type="button" class="lb-tab is-active" data-tab="daily" role="tab">Daily</button>
-        <button type="button" class="lb-tab" data-tab="seed" role="tab">Seed</button>
-        <button type="button" class="lb-tab" data-tab="alltime" role="tab">All-time</button>
-      </div>
-      <div class="lb-head">
-        <span>Name</span><span>Time</span><span></span><span>Puzzle</span>
-      </div>
-      <div id="lb-list" class="lb-list"></div>
-    </section>
-  </section>
-
-  <!-- ===================== GAME ===================== -->
-  <section id="view-game" class="view game-view" hidden>
+  <!-- ===================== GAME PLAYFIELD (always present) ===================== -->
+  <section id="game" class="game-view" aria-label="Game board">
     <header class="game-header">
-      <button type="button" id="btn-menu" class="btn btn-ghost">← Menu</button>
       <h2 class="game-seed">Puzzle <span id="game-seed-label">#—</span></h2>
-      <button type="button" id="btn-help" class="btn btn-ghost" aria-label="Help">?</button>
     </header>
 
     <div class="game-meta">
@@ -64,6 +38,48 @@
     </div>
   </section>
 
+  <!-- ===================== MENU OVERLAY (on top of the playfield) ===================== -->
+  <div id="menu-overlay" class="modal is-open" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    <div class="modal-card menu-card">
+      <h2 id="menu-title" class="fb-title">MASTERMIND</h2>
+      <p id="featured-seed" class="featured-seed">Today's daily seed: …</p>
+
+      <nav class="menu-actions" aria-label="Play modes">
+        <button type="button" id="btn-daily" class="btn btn-primary">PLAY DAILY</button>
+        <button type="button" id="btn-random" class="btn">RANDOM PUZZLE</button>
+        <div class="seed-row">
+          <input id="seed-input" type="text" inputmode="numeric" maxlength="11"
+                 placeholder="Seed #…" autocomplete="off" aria-label="Enter seed" />
+          <button type="button" id="btn-enter-seed" class="btn">ENTER SEED</button>
+        </div>
+        <p id="seed-input-error" class="error" role="alert"></p>
+      </nav>
+
+      <section class="leaderboard" aria-label="Leaderboards">
+        <div class="lb-tabs" role="tablist">
+          <button type="button" class="lb-tab is-active" data-tab="daily" role="tab">Daily</button>
+          <button type="button" class="lb-tab" data-tab="seed" role="tab">Seed</button>
+          <button type="button" class="lb-tab" data-tab="alltime" role="tab">All-time</button>
+        </div>
+        <div class="lb-head">
+          <span>Name</span><span>Time</span><span></span><span>Puzzle</span>
+        </div>
+        <div id="lb-list" class="lb-list"></div>
+      </section>
+
+      <section class="how-to-play" aria-label="How to play">
+        <h3 class="how-title">How to play</h3>
+        <ul>
+          <li>Crack the 4-peg code in 10 guesses.</li>
+          <li><strong>Black peg</strong> = right color, right spot.</li>
+          <li><strong>White peg</strong> = right color, wrong spot.</li>
+          <li>Same seed = same code. Share with <code>#seed</code>.</li>
+          <li>Time starts when the puzzle loads.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
   <!-- ===================== HELP MODAL ===================== -->
   <div id="help-modal" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-labelledby="help-title">
@@ -72,6 +88,7 @@
       <p><strong>Black peg</strong> = right color, right spot.<br />
          <strong>White peg</strong> = right color, wrong spot.</p>
       <p>Same seed always produces the same code. Share a puzzle with <code>#seed</code>.</p>
+      <p>Time starts when the puzzle loads — think fast.</p>
       <button type="button" id="btn-help-close" class="btn btn-primary">Got it</button>
     </div>
   </div>
