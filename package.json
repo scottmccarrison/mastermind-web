@@ -1,0 +1,13 @@
+{
+  "name": "mastermind-web",
+  "private": true,
+  "scripts": {
+    "preview": "python3 -m http.server 8765 --bind 127.0.0.1",
+    "test": "node --test js/*.test.js worker/src/*.test.js",
+    "deploy": "./deploy.sh",
+    "deploy-dev": "./deploy-dev.sh"
+  },
+  "devDependencies": {
+    "wrangler": "^3.0.0"
+  }
+}

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Mastermind</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-view="menu" data-lb-tab="daily">
+  <!-- ===================== MENU ===================== -->
+  <section id="view-menu" class="view menu-view">
+    <header class="menu-header">
+      <h1 class="title">MASTERMIND</h1>
+      <p id="featured-seed" class="featured-seed">Today's daily seed: …</p>
+    </header>
+
+    <nav class="menu-actions" aria-label="Play modes">
+      <button type="button" id="btn-daily" class="btn btn-primary">PLAY DAILY</button>
+      <button type="button" id="btn-random" class="btn">RANDOM PUZZLE</button>
+      <div class="seed-row">
+        <input id="seed-input" type="text" inputmode="numeric" maxlength="11"
+               placeholder="Seed #…" autocomplete="off" aria-label="Enter seed" />
+        <button type="button" id="btn-enter-seed" class="btn">ENTER SEED</button>
+      </div>
+      <p id="seed-input-error" class="error" role="alert"></p>
+    </nav>
+
+    <section class="leaderboard" aria-label="Leaderboards">
+      <div class="lb-tabs" role="tablist">
+        <button type="button" class="lb-tab is-active" data-tab="daily" role="tab">Daily</button>
+        <button type="button" class="lb-tab" data-tab="seed" role="tab">Seed</button>
+        <button type="button" class="lb-tab" data-tab="alltime" role="tab">All-time</button>
+      </div>
+      <div class="lb-head">
+        <span>Name</span><span>Time</span><span></span><span>Puzzle</span>
+      </div>
+      <div id="lb-list" class="lb-list"></div>
+    </section>
+  </section>
+
+  <!-- ===================== GAME ===================== -->
+  <section id="view-game" class="view game-view" hidden>
+    <header class="game-header">
+      <button type="button" id="btn-menu" class="btn btn-ghost">← Menu</button>
+      <h2 class="game-seed">Puzzle <span id="game-seed-label">#—</span></h2>
+      <button type="button" id="btn-help" class="btn btn-ghost" aria-label="Help">?</button>
+    </header>
+
+    <div class="game-meta">
+      <div id="timer" class="timer" aria-live="off">0:00.0</div>
+      <div id="game-status" class="status" role="status"></div>
+    </div>
+
+    <div id="board" class="board" aria-label="Guess board"></div>
+    <div id="reveal" class="reveal"></div>
+
+    <div class="input-area">
+      <div id="input-slots" class="input-slots" aria-label="Current guess"></div>
+      <div id="palette" class="palette" aria-label="Colors"></div>
+      <div class="input-actions">
+        <button type="button" id="btn-guess" class="btn btn-primary">Guess</button>
+        <button type="button" id="btn-clear" class="btn">Clear</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== HELP MODAL ===================== -->
+  <div id="help-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-labelledby="help-title">
+      <h3 id="help-title">How to play</h3>
+      <p>Crack the 4-peg code in 10 guesses or fewer. Six colors, repeats allowed.</p>
+      <p><strong>Black peg</strong> = right color, right spot.<br />
+         <strong>White peg</strong> = right color, wrong spot.</p>
+      <p>Same seed always produces the same code. Share a puzzle with <code>#seed</code>.</p>
+      <button type="button" id="btn-help-close" class="btn btn-primary">Got it</button>
+    </div>
+  </div>
+
+  <!-- ===================== WIN MODAL ===================== -->
+  <div id="win-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-labelledby="win-title">
+      <h3 id="win-title">Solved!</h3>
+      <p class="win-line"><span id="win-seed">#0</span> · <span id="win-time">0:00</span> · <span id="win-guesses">0 guesses</span></p>
+
+      <label class="name-label" for="name-input">Name</label>
+      <input id="name-input" type="text" maxlength="16" placeholder="Your name" autocomplete="nickname" />
+
+      <div id="win-modal-actions" class="win-actions">
+        <button type="button" id="btn-submit-time" class="btn btn-primary">Submit time</button>
+        <button type="button" id="btn-share" class="btn">Share</button>
+      </div>
+      <pre id="win-share-text" class="share-text"></pre>
+      <p id="submit-status" class="status" role="status"></p>
+      <button type="button" id="btn-win-close" class="btn btn-ghost">Close</button>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
