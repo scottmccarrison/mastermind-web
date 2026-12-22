@@ -42,6 +42,8 @@ export function scoreGuess(guess, code) {
 
 /**
  * Create a new game for a given secret code and seed.
+ * The run clock starts here (puzzle load / game creation), not on first guess,
+ * so solve time includes thinking time before the first peg drop.
  * @param {number[]} code
  * @param {number} seed
  * @returns {object} game state
@@ -51,15 +53,16 @@ export function createGame(code, seed) {
     code: code.slice(),
     seed,
     guesses: [],
-    startedAt: null,
-    startPerf: null,
+    startedAt: Date.now(),
+    startPerf: performance.now(),
     status: 'playing', // 'playing' | 'won' | 'lost'
+    submitted: false,
   };
 }
 
 /**
  * Submit a guess. Pure: returns a new game object.
- * - First guess locks the run and starts the timer (startedAt / startPerf).
+ * - Does not touch the clock (startedAt / startPerf are set at createGame).
  * - Win when black === 4 (status 'won').
  * - Loss when guesses.length reaches 10 (status 'lost').
  *
@@ -73,7 +76,6 @@ export function submitGuess(game, guess) {
   }
   const g = guess.slice();
   const result = scoreGuess(g, game.code);
-  const isFirst = game.guesses.length === 0;
   const guesses = game.guesses.concat({ guess: g, ...result });
 
   let status = 'playing';
@@ -83,15 +85,13 @@ export function submitGuess(game, guess) {
   return {
     ...game,
     guesses,
-    startedAt: isFirst && game.startedAt == null ? Date.now() : game.startedAt,
-    startPerf: isFirst && game.startPerf == null ? performance.now() : game.startPerf,
     status,
   };
 }
 
 /**
- * Elapsed milliseconds since the first guess (0 if not started).
- * Uses performance.now() deltas stored on the game at submit time.
+ * Elapsed milliseconds since the game was created (0 if clock not started).
+ * Uses performance.now() deltas stored on the game at creation time.
  * @param {object} game
  * @param {number} [nowPerf] injectable clock for tests
  * @returns {number}

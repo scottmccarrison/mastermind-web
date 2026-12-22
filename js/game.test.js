@@ -32,23 +32,26 @@ test('scoreGuess: white never double-counts a code peg', () => {
   assert.deepEqual(scoreGuess([3, 3, 0, 0], [0, 3, 1, 1]), { black: 1, white: 1 });
 });
 
-test('createGame initial state', () => {
+test('createGame initial state and clock starts at creation', () => {
   const g = createGame([0, 1, 2, 3], 20616);
   assert.equal(g.status, 'playing');
   assert.equal(g.seed, 20616);
   assert.deepEqual(g.guesses, []);
-  assert.equal(g.startedAt, null);
-  assert.equal(g.startPerf, null);
+  // H1: timer starts at puzzle load / game creation, not first guess.
+  assert.ok(g.startedAt != null);
+  assert.ok(g.startPerf != null);
   assert.deepEqual(g.code, [0, 1, 2, 3]);
 });
 
-test('submitGuess starts timer on first guess only', () => {
+test('submitGuess does not restart the clock', () => {
   let g = createGame([0, 1, 2, 3], 1);
-  g = submitGuess(g, [5, 5, 5, 5]);
-  assert.ok(g.startedAt != null);
-  assert.ok(g.startPerf != null);
   const started = g.startedAt;
   const perf = g.startPerf;
+  assert.ok(started != null);
+  assert.ok(perf != null);
+  g = submitGuess(g, [5, 5, 5, 5]);
+  assert.equal(g.startedAt, started);
+  assert.equal(g.startPerf, perf);
   g = submitGuess(g, [5, 5, 5, 4]);
   assert.equal(g.startedAt, started);
   assert.equal(g.startPerf, perf);
@@ -81,10 +84,12 @@ test('submitGuess ignores further guesses after finish', () => {
   assert.equal(after, g);
 });
 
-test('elapsedMs is 0 before first guess and positive after', () => {
+test('elapsedMs measures from game creation, not first guess', () => {
   let g = createGame([0, 1, 2, 3], 5);
-  assert.equal(elapsedMs(g), 0);
+  // Injectable clock at creation instant -> 0.
+  assert.equal(elapsedMs(g, g.startPerf), 0);
+  // Time passes before any guess (thinking time counts).
+  assert.equal(elapsedMs(g, g.startPerf + 1500), 1500);
   g = submitGuess(g, [0, 0, 0, 0]);
-  // Use injectable clock: pretend 1500ms after startPerf
   assert.equal(elapsedMs(g, g.startPerf + 1500), 1500);
 });

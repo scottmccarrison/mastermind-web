@@ -82,7 +82,8 @@ function getPuzzle() {
 async function getLeaderboardV2(url, env) {
   const seedParam = url.searchParams.get('seed');
   let seed;
-  if (seedParam === null) {
+  // Empty string means "no seed" (L2): `?seed=` must not become seed 0.
+  if (seedParam === null || seedParam === '') {
     seed = dailySeedFromDate(new Date());
   } else {
     seed = Number(seedParam);
@@ -184,6 +185,16 @@ async function postScore(request, env) {
     .bind(ip, windowStart)
     .all();
   const count = countRes.results?.[0]?.n ?? 0;
+
+  // M2: opportunistic cleanup so rate_limits cannot grow without bound.
+  // Drop rows older than 24h (far beyond the 60s window).
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  await env.DB.prepare(
+    `DELETE FROM rate_limits WHERE ts < ?`
+  )
+    .bind(now - DAY_MS)
+    .run();
+
   if (count > RATE_LIMIT_MAX) {
     return json({ error: 'rate limited' }, 429);
   }

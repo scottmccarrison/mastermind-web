@@ -59,14 +59,17 @@ test('validateScoreBody rejects non-object bodies', () => {
   assert.equal(validateScoreBody([1, 2]).ok, false);
 });
 
-test('validateScoreBody rejects timeMs outside 10000..600000 or non-integer', () => {
+test('validateScoreBody rejects timeMs outside 3000..600000 or non-integer', () => {
   const base = { name: 'A', timeMs: 20000, guesses: 5, seed: 20616 };
-  assert.equal(validateScoreBody({ ...base, timeMs: 9999 }).ok, false);
+  assert.equal(validateScoreBody({ ...base, timeMs: 2999 }).ok, false);
   assert.equal(validateScoreBody({ ...base, timeMs: 600001 }).ok, false);
   assert.equal(validateScoreBody({ ...base, timeMs: 20000.5 }).ok, false);
   assert.equal(validateScoreBody({ ...base, timeMs: '20000' }).ok, false);
   assert.equal(validateScoreBody({ ...base, timeMs: null }).ok, false);
   assert.equal(validateScoreBody({ ...base }).ok, true);
+  // Sub-10s legit solves (timer starts at puzzle load) must be accepted.
+  assert.equal(validateScoreBody({ ...base, timeMs: 3000 }).ok, true);
+  assert.equal(validateScoreBody({ ...base, timeMs: 4200 }).ok, true);
 });
 
 test('validateScoreBody rejects guesses outside 1..10 or non-integer', () => {

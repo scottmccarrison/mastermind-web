@@ -81,7 +81,11 @@ export async function fetchLeaderboard(seed) {
 /**
  * POST /api/score
  * @param {{name: string, timeMs: number, guesses: number, seed: number}} entry
- * @returns {Promise<object|null>} updated board or null on failure
+ * @returns {Promise<{ok: true, status: number, data: object}
+ *          | {ok: false, status: number, error: string}>}
+ *   On HTTP failure, `status` is the response code and `error` is the server
+ *   message when present. On network failure, `status` is 0 and `error` is
+ *   'network'. Callers map these to UI copy; do not treat all failures as offline.
  */
 export async function submitScore(entry) {
   try {
@@ -95,11 +99,20 @@ export async function submitScore(entry) {
         seed: entry.seed >>> 0,
       }),
     });
-    if (!r.ok) throw new Error('http ' + r.status);
+    if (!r.ok) {
+      let error = `http ${r.status}`;
+      try {
+        const errBody = await r.json();
+        if (errBody && typeof errBody.error === 'string') error = errBody.error;
+      } catch {
+        /* keep generic message when body is not JSON */
+      }
+      return { ok: false, status: r.status, error };
+    }
     const data = await r.json();
-    return normalizeBoard(data, entry.seed);
+    return { ok: true, status: r.status, data: normalizeBoard(data, entry.seed) };
   } catch {
-    return null;
+    return { ok: false, status: 0, error: 'network' };
   }
 }
 
@@ -110,10 +123,19 @@ export async function submitScore(entry) {
  */
 export function formatTimeMs(ms) {
   const total = Math.max(0, Math.round(ms / 100) / 10); // tenths
-  const m = Math.floor(total / 60);
+  let m = Math.floor(total / 60);
   const s = total - m * 60;
-  const sec = Math.floor(s);
-  const tenth = Math.round((s - sec) * 10);
+  let sec = Math.floor(s);
+  let tenth = Math.round((s - sec) * 10);
+  // Float rounding can yield tenth === 10; carry into seconds (and minutes).
+  if (tenth === 10) {
+    tenth = 0;
+    sec += 1;
+    if (sec === 60) {
+      sec = 0;
+      m += 1;
+    }
+  }
   return `${m}:${String(sec).padStart(2, '0')}.${tenth}`;
 }
 

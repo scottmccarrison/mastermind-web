@@ -32,6 +32,8 @@ let selectedSeed = null;
 /** Board cache for tabs. */
 let boards = { daily: [], seed: [], alltime: [] };
 let timerHandle = null;
+/** Game currently being score-submitted, or null (H2 double-submit guard). */
+let submitInFlight = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -59,7 +61,10 @@ function seedFromHash() {
  */
 function loadSeed(seed) {
   const code = codeForSeed(seed);
+  // createGame stamps startedAt/startPerf so the clock covers pre-guess thinking.
   game = createGame(code, seed);
+  // Drop any in-flight submit UI lock; the response must not touch the new game.
+  submitInFlight = null;
   inputSlots = [null, null, null, null];
   activeSlot = 0;
   selectedSeed = seed;
@@ -69,10 +74,14 @@ function loadSeed(seed) {
   $('game-status').textContent = '';
   $('reveal').innerHTML = '';
   $('win-modal-actions').hidden = true;
+  // M1: clear leftover win-modal state from a previous run.
+  setModal('win-modal', false);
+  $('submit-status').textContent = '';
+  const submitBtn = $('btn-submit-time');
+  if (submitBtn) submitBtn.disabled = false;
   renderBoard($('board'), []);
   renderInput($('input-slots'), inputSlots, onSlotClick);
-  stopTimer();
-  $('timer').textContent = '0:00.0';
+  startTimer();
 }
 
 function onSlotClick(index) {
@@ -102,7 +111,7 @@ function clearInput() {
 }
 
 // ---------------------------------------------------------------------------
-// Timer (starts at first guess, stops on win/loss)
+// Timer (starts when the puzzle is loaded, stops on win/loss)
 // ---------------------------------------------------------------------------
 
 function startTimer() {
@@ -151,9 +160,6 @@ function doGuess() {
   if (game.status !== 'playing') {
     game = sealGame(game);
     stopTimer();
-    tickTimer();
-  } else if (game.guesses.length === 1) {
-    startTimer();
     tickTimer();
   } else {
     tickTimer();
@@ -283,27 +289,53 @@ function backToMenu() {
 
 async function submitTime() {
   if (!game || game.status !== 'won') return;
+  // H2: one submit per finished game; ignore clicks while in flight.
+  if (submitInFlight || game.submitted) return;
+  // Pin the finished run so a mid-flight loadSeed cannot be marked submitted.
+  const finished = game;
+  const submitBtn = $('btn-submit-time');
+  submitInFlight = finished;
+  if (submitBtn) submitBtn.disabled = true;
+
   const name = ($('name-input').value || 'Anonymous').slice(0, 16);
   try {
     localStorage.setItem('mastermind-name', name);
   } catch {
     /* ignore */
   }
-  const timeMs = sealedTimeMs();
+  const timeMs = finalElapsedMs(finished);
   $('submit-status').textContent = 'Submitting…';
-  const board = await submitScore({
+  const result = await submitScore({
     name,
     timeMs,
-    guesses: game.guesses.length,
-    seed: game.seed,
+    guesses: finished.guesses.length,
+    seed: finished.seed,
   });
-  if (board) {
+
+  // Superseded by a new game: leave the new UI alone.
+  if (submitInFlight !== finished) return;
+
+  submitInFlight = null;
+
+  if (result.ok) {
+    finished.submitted = true;
+    // Keep the button disabled after a successful submit.
     $('submit-status').textContent = 'Saved.';
+    const board = result.data;
     boards.seed = board.scores || boards.seed;
     if (Array.isArray(board.alltime) && board.alltime.length) {
       boards.alltime = board.alltime;
     }
     refreshLeaderboardUI();
+    return;
+  }
+
+  // Failure: re-enable so the player can retry.
+  if (submitBtn) submitBtn.disabled = false;
+  if (result.status === 400) {
+    $('submit-status').textContent = result.error || 'Invalid score.';
+  } else if (result.status === 429) {
+    $('submit-status').textContent = 'Too many submissions, slow down';
   } else {
     $('submit-status').textContent = 'Could not reach the leaderboard (offline?).';
   }

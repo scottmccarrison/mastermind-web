@@ -3,8 +3,13 @@
 /** Max length for a submitted display name. */
 const MAX_NAME_LEN = 16;
 
-/** Inclusive bounds for solve time in milliseconds. */
-const MIN_TIME_MS = 10000;
+/**
+ * Inclusive bounds for solve time in milliseconds.
+ * MIN is 3s (not 10s): the client starts the clock at puzzle load, so a
+ * lucky first-guess win under 3s is still rare, but sub-10s legit solves
+ * must be accepted.
+ */
+const MIN_TIME_MS = 3000;
 const MAX_TIME_MS = 600000;
 
 /** Inclusive bounds for guess count. */
