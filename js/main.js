@@ -15,10 +15,11 @@ import {
   renderScoreList,
   renderReveal,
   setModal,
+  setMenuOverlay,
+  isMenuOpen,
   fillWinModal,
   buildShareText,
   setFeaturedSeed,
-  showView,
 } from './ui.js';
 
 /** @type {object|null} */
@@ -55,7 +56,7 @@ function seedFromHash() {
 }
 
 /**
- * Load a puzzle for a seed and show the game view.
+ * Load a puzzle for a seed and drop the menu overlay onto the live playfield.
  * Uses codeForSeed so hash / #N click / Enter Seed all agree.
  * @param {number} seed
  */
@@ -69,7 +70,7 @@ function loadSeed(seed) {
   activeSlot = 0;
   selectedSeed = seed;
   updateHash(seed);
-  showView('game');
+  setMenuOverlay(false);
   $('game-seed-label').textContent = `#${seed}`;
   $('game-status').textContent = '';
   $('reveal').innerHTML = '';
@@ -277,10 +278,33 @@ function playEntered() {
   loadSeed(seed);
 }
 
-function backToMenu() {
+/**
+ * Open the menu overlay. Ends the current run (ski title-button pattern).
+ */
+function openMenu() {
   stopTimer();
-  showView('menu');
+  setMenuOverlay(true);
   loadBoards();
+}
+
+/**
+ * Close the menu overlay and return to the playfield.
+ * If a run was abandoned under the overlay, the board stays as-is until
+ * the next loadSeed.
+ */
+function closeMenu() {
+  setMenuOverlay(false);
+}
+
+/**
+ * Title chrome: toggle the menu overlay. Opening ends the run.
+ */
+function toggleMenu() {
+  if (isMenuOpen()) {
+    closeMenu();
+  } else {
+    openMenu();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -359,9 +383,10 @@ async function copyShare() {
 // ---------------------------------------------------------------------------
 
 function onKeyDown(e) {
-  if (document.body.dataset.view !== 'game') return;
+  // Menu overlay owns input; ignore game keys while it covers the playfield.
+  if (isMenuOpen()) return;
   if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-  if (game && game.status !== 'playing') return;
+  if (!game || game.status !== 'playing') return;
 
   if (e.key >= '1' && e.key <= '6') {
     pickColor(Number(e.key) - 1);
@@ -384,6 +409,9 @@ function onKeyDown(e) {
     if (!$('help-modal').hidden) {
       setModal('help-modal', false);
       e.preventDefault();
+    } else if (!$('win-modal').hidden) {
+      setModal('win-modal', false);
+      e.preventDefault();
     }
   }
 }
@@ -402,8 +430,8 @@ function wire() {
 
   $('btn-guess').addEventListener('click', () => doGuess());
   $('btn-clear').addEventListener('click', () => clearInput());
-  $('btn-menu').addEventListener('click', () => backToMenu());
-  $('btn-help').addEventListener('click', () => setModal('help-modal', true));
+  $('title-button').addEventListener('click', () => toggleMenu());
+  $('help-btn').addEventListener('click', () => setModal('help-modal', true));
   $('btn-help-close').addEventListener('click', () => setModal('help-modal', false));
 
   $('btn-win-close').addEventListener('click', () => setModal('win-modal', false));
@@ -414,7 +442,7 @@ function wire() {
     btn.addEventListener('click', () => setLbTab(btn.dataset.tab));
   });
 
-  // Clickable #seed on any leaderboard row
+  // Clickable #seed on any leaderboard row (closes menu via loadSeed).
   $('lb-list').addEventListener('click', (e) => {
     const t = e.target;
     if (t instanceof HTMLElement && t.classList.contains('lb-seed')) {
@@ -424,6 +452,9 @@ function wire() {
   });
 
   renderPalette($('palette'), pickColor);
+  // Initial board/input so the playfield is real even under the boot menu.
+  renderBoard($('board'), []);
+  renderInput($('input-slots'), inputSlots, onSlotClick);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('hashchange', () => {
     const s = seedFromHash();
@@ -442,13 +473,15 @@ function boot() {
 
   const hashSeed = seedFromHash();
   if (hashSeed != null) {
+    // Deep link: land in-game (not on the menu).
     loadSeed(hashSeed);
     // still refresh boards in background
     loadBoards();
     return;
   }
 
-  showView('menu');
+  // Boot: menu overlay over the live playfield; fetch featured seed + boards.
+  setMenuOverlay(true);
   setFeaturedSeed($('featured-seed'), null);
   loadBoards();
 }

@@ -169,15 +169,22 @@ export function renderScoreList(container, rows) {
 }
 
 /**
- * Switch which main view is visible.
- * @param {'menu'|'game'} which
+ * Show or hide the ski-style menu overlay on top of the playfield.
+ * The game surface stays mounted underneath; this only toggles the overlay.
+ * @param {boolean} open
  */
-export function showView(which) {
-  document.body.dataset.view = which;
-  const menu = document.getElementById('view-menu');
-  const game = document.getElementById('view-game');
-  if (menu) menu.hidden = which !== 'menu';
-  if (game) game.hidden = which !== 'game';
+export function setMenuOverlay(open) {
+  const el = document.getElementById('menu-overlay');
+  if (el) {
+    el.hidden = !open;
+    el.classList.toggle('is-open', open);
+  }
+  document.body.dataset.menu = open ? 'open' : 'closed';
+}
+
+/** True when the menu overlay is covering the playfield. */
+export function isMenuOpen() {
+  return document.body.dataset.menu === 'open';
 }
 
 /**
