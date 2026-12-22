@@ -59,17 +59,17 @@
       <section class="leaderboard" aria-label="Leaderboards">
         <div class="lb-tabs" role="tablist">
           <button type="button" class="lb-tab is-active" data-tab="daily" role="tab">Daily</button>
-          <button type="button" class="lb-tab" data-tab="seed" role="tab" id="lb-tab-seed" hidden>This puzzle</button>
           <button type="button" class="lb-tab" data-tab="alltime" role="tab">All-time</button>
         </div>
+        <p id="daily-reset" class="daily-reset" hidden></p>
         <div class="lb-head">
           <span>Name</span><span>Time</span><span></span><span>Puzzle</span>
         </div>
         <div id="lb-list" class="lb-list"></div>
       </section>
 
-      <section class="how-to-play" aria-label="How to play">
-        <h3 class="how-title">How to play</h3>
+      <details class="how-to-play" id="how-to-play" open>
+        <summary class="how-title">How to play</summary>
         <ul>
           <li>Crack the 4-peg code in 10 guesses.</li>
           <li><strong>Black peg</strong> = right color, right spot.</li>
@@ -77,7 +77,7 @@
           <li>Same seed = same code. Share with <code>#seed</code>.</li>
           <li>Time starts when the puzzle loads.</li>
         </ul>
-      </section>
+      </details>
     </div>
   </div>
 
