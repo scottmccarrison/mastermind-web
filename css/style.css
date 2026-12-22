@@ -302,6 +302,40 @@ html, body {
   background: linear-gradient(180deg, #7dd3fc, #0ea5e9);
 }
 
+/* One-shot daily lock: grayscale PLAY DAILY while a retry countdown runs. */
+.btn:disabled,
+.btn.is-locked {
+  cursor: not-allowed;
+  filter: grayscale(1);
+  opacity: 0.55;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn:disabled:hover,
+.btn.is-locked:hover {
+  background: var(--bg-soft);
+}
+
+.btn-primary:disabled,
+.btn-primary.is-locked {
+  background: linear-gradient(180deg, #6b7c8c, #4a5a6a);
+  border-color: #8a9aaa;
+  color: #1a2430;
+}
+
+.btn-primary:disabled:hover,
+.btn-primary.is-locked:hover {
+  background: linear-gradient(180deg, #6b7c8c, #4a5a6a);
+}
+
+.daily-lock-note {
+  margin: -4px 0 8px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--bg-soft);

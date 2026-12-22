@@ -46,6 +46,7 @@
 
       <nav class="menu-actions" aria-label="Play modes">
         <button type="button" id="btn-daily" class="btn btn-primary">PLAY DAILY</button>
+        <p id="daily-lock-note" class="daily-lock-note" hidden>One attempt per day</p>
         <button type="button" id="btn-random" class="btn">RANDOM PUZZLE</button>
         <div class="seed-row">
           <input id="seed-input" type="text" inputmode="numeric" maxlength="11"
@@ -99,6 +100,7 @@
     <div class="modal-card" role="dialog" aria-labelledby="win-title">
       <h3 id="win-title">Solved!</h3>
       <p class="win-line"><span id="win-seed">#0</span> · <span id="win-time">0:00</span> · <span id="win-guesses">0 guesses</span></p>
+      <div id="win-code" class="reveal"></div>
 
       <label class="name-label" for="name-input">Name</label>
       <input id="name-input" type="text" maxlength="16" placeholder="Your name" autocomplete="nickname" />
