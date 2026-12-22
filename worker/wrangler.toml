@@ -1,0 +1,21 @@
+name = "mastermind-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+routes = [
+  { pattern = "mccarrison.me/mastermind", zone_name = "mccarrison.me" },
+  { pattern = "mccarrison.me/mastermind/*", zone_name = "mccarrison.me" },
+]
+
+[vars]
+PATH_PREFIX = "/mastermind"
+
+[assets]
+directory = "../"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mastermind"
+database_id = "REPLACE_AFTER_CREATE"
