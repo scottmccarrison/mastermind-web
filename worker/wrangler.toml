@@ -18,4 +18,4 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "mastermind"
-database_id = "REPLACE_AFTER_CREATE"
+database_id = "f5fef9c3-4aa8-4dc9-8bda-32c469f2133f"
