@@ -15,6 +15,8 @@ import {
   fetchLeaderboard,
   submitScore,
   formatTimeMs,
+  formatCountdownMs,
+  remainingUntilReset,
 } from './leaderboard.js';
 import {
   renderBoard,
@@ -36,15 +38,23 @@ let game = null;
 let inputSlots = [null, null, null, null];
 /** Currently selected palette index for keyboard/next-slot fill. */
 let activeSlot = 0;
-/** Seed shown on the Seed leaderboard tab. */
+/** Seed of the loaded puzzle (hash / #N click / Enter Seed). */
 let selectedSeed = null;
-/** Board cache for tabs. */
-let boards = { daily: [], seed: [], alltime: [] };
+/** Board cache for tabs (Daily + All-time only). */
+let boards = { daily: [], alltime: [] };
 let timerHandle = null;
 /** Game currently being score-submitted, or null (H2 double-submit guard). */
 let submitInFlight = null;
 /** Abort controller for an in-flight score POST; aborted when a run is abandoned. */
 let submitAbort = null;
+
+// Daily reset countdown (server-sourced; independent of local timezone).
+/** Interval handle for the Daily-tab countdown, or null when not ticking. */
+let resetTickHandle = null;
+/** `serverNow - Date.now()` at last board fetch (server-ahead positive). */
+let resetClockOffsetMs = 0;
+/** Absolute epoch ms of the next daily reset, or null when unknown. */
+let resetAtMs = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -92,8 +102,8 @@ function loadSeed(seed) {
   if (submitBtn) submitBtn.disabled = false;
   renderBoard($('board'), []);
   renderInput($('input-slots'), inputSlots, onSlotClick);
-  updateSeedTabVisibility();
   startTimer();
+  syncResetCountdown();
 }
 
 function onSlotClick(index) {
@@ -230,21 +240,24 @@ function refreshLeaderboardUI() {
 async function loadBoards() {
   const dailyDate = todayUTC();
   const daily = dailySeed(dailyDate);
-  const seedN = selectedSeed ?? seedFromHash() ?? daily;
 
-  const [puzzle, dailyBoard, seedBoard, alltimeBoard] = await Promise.all([
+  const [puzzle, dailyBoard, alltimeBoard] = await Promise.all([
     fetchPuzzle(),
     fetchLeaderboard(daily),
-    fetchLeaderboard(seedN),
     fetchLeaderboard(null),
   ]);
 
   const featured = puzzle?.seed ?? daily;
   setFeaturedSeed($('featured-seed'), featured);
 
+  // Capture server clock for the Daily reset countdown (skew-safe).
+  if (dailyBoard && dailyBoard.resetsAt != null) {
+    resetAtMs = dailyBoard.resetsAt;
+    resetClockOffsetMs = (dailyBoard.serverNow ?? Date.now()) - Date.now();
+  }
+
   boards = {
     daily: dailyBoard.scores || [],
-    seed: seedBoard.scores || [],
     alltime: (alltimeBoard.alltime || alltimeBoard.scores || []).slice(),
   };
   // Prefer dedicated alltime list if present on any response.
@@ -255,31 +268,65 @@ async function loadBoards() {
   }
 
   refreshLeaderboardUI();
+  syncResetCountdown();
 }
 
 function setLbTab(tab) {
-  document.body.dataset.lbTab = tab;
+  // Only Daily and All-time remain; map anything else to Daily.
+  const next = tab === 'alltime' ? 'alltime' : 'daily';
+  document.body.dataset.lbTab = next;
   document.querySelectorAll('.lb-tab').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.tab === tab);
+    btn.classList.toggle('is-active', btn.dataset.tab === next);
   });
   refreshLeaderboardUI();
+  syncResetCountdown();
 }
 
+// ---------------------------------------------------------------------------
+// Daily reset countdown (shown on the Daily tab)
+// ---------------------------------------------------------------------------
+
 /**
- * Show the "This puzzle" leaderboard tab only when the active/selected seed
- * is not today's daily seed (it would be redundant with Daily). If the tab
- * is hidden while active, fall back to Daily.
+ * Start or stop the countdown so it only ticks while the Daily tab is
+ * visible under the open menu. On zero it reloads boards and restarts.
  */
-function updateSeedTabVisibility() {
-  const tabBtn = $('lb-tab-seed');
-  if (!tabBtn) return;
-  const daily = dailySeed(todayUTC());
-  const activeSeed = selectedSeed ?? seedFromHash() ?? daily;
-  const show = activeSeed !== daily;
-  tabBtn.hidden = !show;
-  if (!show && (document.body.dataset.lbTab || 'daily') === 'seed') {
-    setLbTab('daily');
+function syncResetCountdown() {
+  const active = document.body.dataset.lbTab || 'daily';
+  const show = isMenuOpen() && active === 'daily' && resetAtMs != null;
+  const el = $('daily-reset');
+  if (el) {
+    el.hidden = !show;
+    if (show) tickResetCountdown();
   }
+  if (show) startResetCountdown();
+  else stopResetCountdown();
+}
+
+function startResetCountdown() {
+  if (resetTickHandle != null) return;
+  resetTickHandle = window.setInterval(tickResetCountdown, 1000);
+  tickResetCountdown();
+}
+
+function stopResetCountdown() {
+  if (resetTickHandle != null) {
+    clearInterval(resetTickHandle);
+    resetTickHandle = null;
+  }
+}
+
+function tickResetCountdown() {
+  const el = $('daily-reset');
+  if (!el || resetAtMs == null) return;
+  const remaining = remainingUntilReset(resetAtMs, resetClockOffsetMs, Date.now());
+  if (!Number.isFinite(remaining) || remaining <= 0) {
+    el.textContent = 'Daily resets in 0:00:00';
+    // Hit zero: refresh boards (new resetsAt) and restart the countdown.
+    stopResetCountdown();
+    loadBoards().then(() => syncResetCountdown());
+    return;
+  }
+  el.textContent = `Daily resets in ${formatCountdownMs(remaining)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +363,7 @@ function openMenu() {
   abandonCurrentRun();
   setMenuOverlay(true);
   loadBoards();
+  syncResetCountdown();
 }
 
 /**
@@ -353,6 +401,7 @@ function abandonCurrentRun() {
  */
 function closeMenu() {
   setMenuOverlay(false);
+  syncResetCountdown();
 }
 
 /**
@@ -424,7 +473,10 @@ async function submitTime() {
     // Keep the button disabled after a successful submit.
     $('submit-status').textContent = 'Saved.';
     const board = result.data;
-    boards.seed = board.scores || boards.seed;
+    // Refresh Daily when the posted run was today's daily; always take alltime.
+    if (board.isDaily) {
+      boards.daily = board.scores || boards.daily;
+    }
     if (Array.isArray(board.alltime) && board.alltime.length) {
       boards.alltime = board.alltime;
     }
@@ -593,6 +645,17 @@ function wire() {
   });
 }
 
+/**
+ * Collapse How-to-play to the summary line on short viewports so the menu
+ * card never needs card-level scrolling to reach PLAY DAILY.
+ */
+function syncHowToPlayCollapse() {
+  const el = $('how-to-play');
+  if (!el) return;
+  const short = window.matchMedia('(max-height: 720px)').matches;
+  el.open = !short;
+}
+
 function boot() {
   wire();
   try {
@@ -616,17 +679,18 @@ function boot() {
   }
 
   // Boot: menu overlay over the live playfield; fetch featured seed + boards.
-  // On reload/back_forward with #seed, remember it for the "This puzzle" tab
-  // and offer an explicit Play it control — do not auto-start the run.
+  // On reload/back_forward with #seed, remember it and offer an explicit
+  // Play it control — do not auto-start the run.
   if (hashSeed != null) {
     selectedSeed = hashSeed;
     showLinkedSeedHint(hashSeed);
   } else {
     hideLinkedSeedHint();
   }
-  updateSeedTabVisibility();
   setMenuOverlay(true);
   setFeaturedSeed($('featured-seed'), null);
+  syncHowToPlayCollapse();
+  window.addEventListener('resize', syncHowToPlayCollapse);
   loadBoards();
 }
 

@@ -344,6 +344,46 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
+/*
+ * Menu card: fit the viewport. The card itself never page-scrolls; chrome
+ * (title, buttons, how-to-play) shrinks first and only .lb-list scrolls.
+ */
+.modal-card.menu-card {
+  max-height: calc(100dvh - 32px); /* .modal padding 16px * 2 */
+  overflow: hidden;
+  gap: 10px;
+}
+
+.modal-card.menu-card > .fb-title {
+  flex: 0 2 auto;
+  min-height: 0;
+}
+
+.modal-card.menu-card > .featured-seed {
+  flex: 0 2 auto;
+  min-height: 0;
+}
+
+.modal-card.menu-card > .menu-actions {
+  flex: 0 2 auto;
+  min-height: 0;
+  gap: 8px;
+}
+
+.modal-card.menu-card > .leaderboard {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-card.menu-card > .how-to-play {
+  flex: 0 2 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .modal-card h3 {
   margin: 0;
   font-size: 1.25rem;
@@ -361,10 +401,6 @@ html, body {
   font: bold 1.5rem "Segoe UI", system-ui, -apple-system, sans-serif;
   letter-spacing: 0.08em;
   color: var(--text);
-}
-
-.menu-card {
-  gap: 14px;
 }
 
 .featured-seed {
@@ -416,11 +452,6 @@ html, body {
   text-align: left;
 }
 
-/* When "This puzzle" is hidden, two tabs share the row evenly. */
-.lb-tabs:has(.lb-tab[hidden]) {
-  grid-template-columns: repeat(2, 1fr);
-}
-
 /* ---------- Leaderboard (inside menu overlay) ---------- */
 
 .leaderboard {
@@ -428,13 +459,27 @@ html, body {
   border: 1px solid #334155;
   border-radius: var(--radius);
   padding: 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .lb-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  flex: 0 0 auto;
+}
+
+.daily-reset {
+  margin: 0 0 8px;
+  color: var(--accent-2);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
 }
 
 .lb-tab {
@@ -469,11 +514,20 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   border-bottom: 1px solid var(--bg-soft);
+  flex: 0 0 auto;
 }
 
 .lb-row {
   border-bottom: 1px solid rgba(51, 65, 85, 0.5);
   font-size: 0.95rem;
+}
+
+/* ONLY the leaderboard rows scroll; chrome shrinks first. */
+.lb-list {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lb-name {
@@ -514,25 +568,43 @@ html, body {
   color: var(--text-dim);
 }
 
-/* ---------- How to play (visible on the menu overlay) ---------- */
+/* ---------- How to play (collapsible on the menu overlay) ---------- */
 
 .how-to-play {
   border-top: 1px solid rgba(71, 85, 105, 0.8);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
-.how-title {
-  margin: 0 0 6px;
+.how-to-play .how-title {
+  margin: 0;
   font-size: 1rem;
   letter-spacing: 0.04em;
+  cursor: pointer;
+  list-style: none;
+}
+
+.how-to-play .how-title::-webkit-details-marker {
+  display: none;
+}
+
+.how-to-play .how-title::after {
+  content: ' ▸';
+  color: var(--text-dim);
+  font-size: 0.85em;
+}
+
+.how-to-play[open] .how-title::after {
+  content: ' ▾';
 }
 
 .how-to-play ul {
-  margin: 0;
+  margin: 6px 0 0;
   padding-left: 18px;
   color: var(--text-dim);
   font-size: 0.92rem;
-  line-height: 1.5;
+  line-height: 1.45;
+  max-height: 7.5em;
+  overflow-y: auto;
 }
 
 .how-to-play li {
@@ -542,6 +614,28 @@ html, body {
 .how-to-play code {
   color: var(--accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Short viewports: compact buttons so PLAY DAILY stays on-card. */
+@media (max-height: 720px) {
+  .modal-card.menu-card {
+    gap: 8px;
+    padding: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .modal-card.menu-card > .menu-actions {
+    gap: 6px;
+  }
+
+  .modal-card.menu-card .btn {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+
+  .modal-card.menu-card .seed-row input {
+    padding: 8px;
+  }
 }
 
 /* ---------- Win modal extras ---------- */

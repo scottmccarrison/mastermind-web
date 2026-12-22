@@ -152,3 +152,33 @@ export function formatTimeShare(ms) {
   const s = totalSec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
+
+/**
+ * Format a non-negative duration as H:MM:SS for the daily reset countdown.
+ * @param {number} ms remaining milliseconds
+ * @returns {string} e.g. "13:42:07"
+ */
+export function formatCountdownMs(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Remaining milliseconds until the daily board resets, skew-corrected.
+ *
+ * `clockOffsetMs` is `serverNow - Date.now()` captured when the board was
+ * received, so local clock skew does not affect the countdown. Do not use
+ * the player's local timezone; `resetsAt` is the server's next UTC midnight.
+ *
+ * @param {number|null} resetsAtMs absolute epoch ms of the next reset
+ * @param {number} clockOffsetMs server-ahead offset in ms
+ * @param {number} localNowMs current local `Date.now()`
+ * @returns {number} ms remaining; negative when the reset has passed
+ */
+export function remainingUntilReset(resetsAtMs, clockOffsetMs, localNowMs) {
+  if (resetsAtMs == null || !Number.isFinite(resetsAtMs)) return NaN;
+  return resetsAtMs - (localNowMs + clockOffsetMs);
+}

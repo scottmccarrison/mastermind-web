@@ -1,8 +1,13 @@
-// leaderboard.test.js - formatTimeMs / formatTimeShare (node --test).
+// leaderboard.test.js - formatTimeMs / formatTimeShare / countdown (node --test).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatTimeMs, formatTimeShare } from './leaderboard.js';
+import {
+  formatTimeMs,
+  formatTimeShare,
+  formatCountdownMs,
+  remainingUntilReset,
+} from './leaderboard.js';
 
 test('formatTimeMs renders m:ss.d for common times', () => {
   assert.equal(formatTimeMs(0), '0:00.0');
@@ -39,4 +44,28 @@ test('formatTimeShare renders whole m:ss', () => {
   assert.equal(formatTimeShare(1500), '0:02');
   assert.equal(formatTimeShare(42300), '0:42');
   assert.equal(formatTimeShare(61200), '1:01');
+});
+
+test('formatCountdownMs renders H:MM:SS', () => {
+  assert.equal(formatCountdownMs(0), '0:00:00');
+  assert.equal(formatCountdownMs(1000), '0:00:01');
+  assert.equal(formatCountdownMs(61_000), '0:01:01');
+  assert.equal(formatCountdownMs(3_600_000), '1:00:00');
+  assert.equal(formatCountdownMs(13 * 3_600_000 + 42 * 60_000 + 7_000), '13:42:07');
+  // Floor partial seconds; never negative.
+  assert.equal(formatCountdownMs(999), '0:00:00');
+  assert.equal(formatCountdownMs(-5), '0:00:00');
+});
+
+test('remainingUntilReset applies server clock offset (no local tz)', () => {
+  // serverNow was 5000ms ahead of local Date.now() at last sync.
+  const clockOffsetMs = 5000;
+  const resetsAt = 1_000_000;
+  // Local now 90_000 -> server time 95_000 -> 905_000 remaining.
+  assert.equal(remainingUntilReset(resetsAt, clockOffsetMs, 90_000), 905_000);
+  // At/after reset: remaining <= 0.
+  assert.equal(remainingUntilReset(resetsAt, clockOffsetMs, resetsAt - clockOffsetMs), 0);
+  assert.ok(remainingUntilReset(resetsAt, clockOffsetMs, resetsAt) < 0);
+  // Missing resetsAt is NaN so callers can hide the countdown.
+  assert.ok(Number.isNaN(remainingUntilReset(null, 0, 0)));
 });
